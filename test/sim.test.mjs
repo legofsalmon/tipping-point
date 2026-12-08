@@ -519,3 +519,50 @@ test('the end point is where the fall lands, measured from the pivot', () => {
   assert.equal(body.endPoint.y, result.poleTop);
   assert.equal(body.endPoint.x, -result.chosen.leverArm);
 });
+
+/*
+ * Geometry, not just force. The simulation and the drawings lay the body out
+ * from chosen.axis and chosen.edge; lose either and they fall back to a
+ * centred plate that still reports the right force, because the lever arm is
+ * carried separately. Checking onsetForce alone does not notice.
+ */
+test('an offset base is actually built offset, not merely solved offset', () => {
+  const over = {
+    plateLength: 0.6, plateWidth: 0.5, plateOffset: 0.1,
+    ballastMass: 60, ballastOffset: -0.25, pushDirection: 'lengthFar'
+  };
+  const body = S.makeBody(P.solve({ ...baseline, ...over }));
+  const plate = body.shapes.filter((s) => s.role === 'plate')[0];
+  const ballast = body.shapes.filter((s) => s.role === 'ballast')[0];
+  const pole = body.shapes.filter((s) => s.role === 'pole')[0];
+
+  // shapes are measured from the pivot, which is the plate's leading edge
+  near(Math.max(plate.x0, plate.x1), 0);
+  near(Math.min(plate.x0, plate.x1), -0.6);   // the full plate length
+
+  // the pole is NOT at the middle of the plate: it sits an offset off centre
+  const poleMid = (pole.x0 + pole.x1) / 2;
+  assert.ok(
+    Math.abs(poleMid - -0.3) > 0.05,
+    `pole should be off centre, found it at ${poleMid} against a mid-plate of -0.3`
+  );
+  near(poleMid, -0.4, 1e-9);                  // pivot 0.1 past the plate centre
+
+  // and the weights sit where they were put, relative to the pole
+  assert.ok(ballast, 'the weights should be a shape in the body');
+  // behind the pole, and still behind it after the mirror, because this case
+  // goes over the far edge rather than the near one
+  near((ballast.x0 + ballast.x1) / 2 - poleMid, -0.25);
+});
+
+test('weights carried across the width reach the body too', () => {
+  const body = S.makeBody(P.solve({
+    ...baseline, plateWidth: 0.5, ballastMass: 40,
+    ballastOffsetAcross: -0.15, pushDirection: 'width'
+  }));
+  const ballast = body.shapes.filter((s) => s.role === 'ballast')[0];
+  const pole = body.shapes.filter((s) => s.role === 'pole')[0];
+  assert.ok(ballast, 'the weights should be a shape in the body');
+  near((ballast.x0 + ballast.x1) / 2 - (pole.x0 + pole.x1) / 2, 0.15);
+  near(body.mass, 20 + 8 + 40); // this file's baseline carries an 8 kg pole
+});

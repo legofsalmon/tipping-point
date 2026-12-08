@@ -142,6 +142,14 @@
       hint: 'square-on to the end the base reaches furthest'
     },
     width: { label: 'Along the width', hint: 'square-on to a side edge' },
+    widthShort: {
+      label: 'Along the width, the short way',
+      hint: 'square-on to the side the base reaches least far'
+    },
+    widthFar: {
+      label: 'Along the width, the long way',
+      hint: 'square-on to the side the base reaches furthest'
+    },
     corner: { label: 'Toward a corner', hint: 'diagonally, straight at a corner' }
   };
 
@@ -158,33 +166,58 @@
    * @param {number} reachA arm from the centre of gravity to one end edge
    * @param {number} reachB arm to the other end edge
    */
-  function directionsFor(reachA, reachB, halfWidth) {
-    var near = Math.min(reachA, reachB);
-    var far = Math.max(reachA, reachB);
-    var lopsided = far - near > 1e-9;
-    var halfDiagonal = Math.hypot(near, halfWidth);
+  function directionsFor(lenPlus, lenMinus, widPlus, widMinus) {
+    /* Each axis has a near edge and a far one, and which is which is a sign
+     * on that axis. The drawing and the simulation need both: the axis to
+     * know which way the base runs, the sign to know which way round to
+     * build it. */
+    var len = {
+      near: Math.min(lenPlus, lenMinus),
+      far: Math.max(lenPlus, lenMinus),
+      edge: lenPlus <= lenMinus ? 1 : -1
+    };
+    var wid = {
+      near: Math.min(widPlus, widMinus),
+      far: Math.max(widPlus, widMinus),
+      edge: widPlus <= widMinus ? 1 : -1
+    };
+    len.lopsided = len.far - len.near > 1e-9;
+    wid.lopsided = wid.far - wid.near > 1e-9;
 
-    /* Which end edge each lengthwise case goes over, as a sign on the length
-     * axis. The drawing and the simulation need it to know which way round to
-     * build the thing; across the width and towards a corner it does not
-     * apply, and is zero. */
-    var nearEdge = reachA <= reachB ? 1 : -1;
-
-    var list = [{
-      id: 'length', key: lopsided ? 'lengthShort' : 'length',
-      d: near, c: 1, edge: nearEdge
-    }];
-    if (lopsided) {
-      list.push({ id: 'lengthFar', key: 'lengthFar', d: far, c: 1, edge: -nearEdge });
+    /* Length first, then width, then the corner — the order the comparison
+     * table has always listed them in. Each axis's long way follows its own
+     * short way rather than being grouped at the end. */
+    var list = [];
+    list.push({
+      id: 'length', key: len.lopsided ? 'lengthShort' : 'length',
+      d: len.near, c: 1, axis: 'length', edge: len.edge
+    });
+    if (len.lopsided) {
+      list.push({
+        id: 'lengthFar', key: 'lengthFar',
+        d: len.far, c: 1, axis: 'length', edge: -len.edge
+      });
     }
-    list.push({ id: 'width', key: 'width', d: halfWidth, c: 1, edge: 0 });
-    /* The corner that gives way first is the one on the short end. */
+    list.push({
+      id: 'width', key: wid.lopsided ? 'widthShort' : 'width',
+      d: wid.near, c: 1, axis: 'width', edge: wid.edge
+    });
+    if (wid.lopsided) {
+      list.push({
+        id: 'widthFar', key: 'widthFar',
+        d: wid.far, c: 1, axis: 'width', edge: -wid.edge
+      });
+    }
+
+    /* The corner that gives way first is the one both near edges meet at. */
+    var halfDiagonal = Math.hypot(len.near, wid.near);
     list.push({
       id: 'corner',
       key: 'corner',
-      d: near,
-      c: halfDiagonal > EPS ? near / halfDiagonal : 1,
-      edge: nearEdge
+      d: len.near,
+      c: halfDiagonal > EPS ? len.near / halfDiagonal : 1,
+      axis: 'corner',
+      edge: len.edge
     });
 
     return list.map(function (dir) {
@@ -238,8 +271,10 @@
      * positive towards the end the lengthwise push is aimed at. Both default
      * to zero, which is the centred plate this started as. */
     var plateOffset = finiteOr(input.plateOffset, 0);
+    var plateOffsetAcross = finiteOr(input.plateOffsetAcross, 0);
     var ballastMass = nonNeg(input.ballastMass);
     var ballastOffset = finiteOr(input.ballastOffset, 0);
+    var ballastOffsetAcross = finiteOr(input.ballastOffsetAcross, 0);
     var ballastHeight = positive(input.ballastHeight, 0.18);
 
     var totalMass = plateMass + poleMass + topMass + ballastMass;
@@ -263,12 +298,18 @@
     var cgOffset = totalMass > EPS
       ? (plateMass * plateOffset + ballastMass * ballastOffset) / totalMass
       : 0;
+    var cgAcross = totalMass > EPS
+      ? (plateMass * plateOffsetAcross + ballastMass * ballastOffsetAcross) / totalMass
+      : 0;
 
     var halfLength = plateLength / 2;
+    var halfWidth = plateWidth / 2;
     var reachPlus = plateOffset + halfLength - cgOffset;
     var reachMinus = cgOffset - (plateOffset - halfLength);
+    var acrossPlus = plateOffsetAcross + halfWidth - cgAcross;
+    var acrossMinus = cgAcross - (plateOffsetAcross - halfWidth);
 
-    var directions = directionsFor(reachPlus, reachMinus, plateWidth / 2);
+    var directions = directionsFor(reachPlus, reachMinus, acrossPlus, acrossMinus);
 
     /* Force needed to slide instead of tip.
      *   horizontal push  F*cos0 must beat  mu * N,  N = W + F*sin0
@@ -335,6 +376,7 @@
         hint: dir.hint,
         d: dir.d,
         c: dir.c,
+        axis: dir.axis,
         edge: dir.edge,
         leverArm: leverArm,
         tipForce: tipForce,
@@ -372,7 +414,8 @@
     /* Offsetting the base or piling weights on one side can walk the centre
      * of gravity off the end of the plate. Past that line there is no force
      * to report, because it is already going over. */
-    if (plateLength > EPS && Math.min(reachPlus, reachMinus) <= EPS) {
+    if ((plateLength > EPS && Math.min(reachPlus, reachMinus) <= EPS) ||
+        (plateWidth > EPS && Math.min(acrossPlus, acrossMinus) <= EPS)) {
       errors.push(
         'The centre of gravity is not over the baseplate any more — offset that far it ' +
         'goes over on its own, with no push at all.'
@@ -396,15 +439,20 @@
       if (pushHeightGiven && pushHeight > poleTop + EPS) {
         warnings.push('The push height is above the top of the pole.');
       }
-      if (ballastMass > EPS && plateLength > EPS &&
-          (ballastOffset > plateOffset + halfLength + EPS ||
-           ballastOffset < plateOffset - halfLength - EPS)) {
+      if (ballastMass > EPS &&
+          ((plateLength > EPS &&
+            (ballastOffset > plateOffset + halfLength + EPS ||
+             ballastOffset < plateOffset - halfLength - EPS)) ||
+           (plateWidth > EPS &&
+            (ballastOffsetAcross > plateOffsetAcross + halfWidth + EPS ||
+             ballastOffsetAcross < plateOffsetAcross - halfWidth - EPS)))) {
         warnings.push(
           'The weights are past the edge of the plate. The sums still treat them as ' +
           'part of the assembly, so check something is actually carrying them there.'
         );
       }
-      if (plateLength > EPS && Math.abs(plateOffset) > halfLength + EPS) {
+      if ((plateLength > EPS && Math.abs(plateOffset) > halfLength + EPS) ||
+          (plateWidth > EPS && Math.abs(plateOffsetAcross) > halfWidth + EPS)) {
         warnings.push(
           'Offset that far, the pole does not stand over the baseplate at all — the ' +
           'numbers still hold, but something has to carry the pole out to it.'
@@ -438,17 +486,26 @@
         length: plateLength,
         width: plateWidth,
         thickness: plateThickness,
-        offset: plateOffset
+        offset: plateOffset,
+        offsetAcross: plateOffsetAcross
       },
       pole: { mass: poleMass, length: poleLength },
       topMass: topMass,
-      ballast: { mass: ballastMass, offset: ballastOffset, height: ballastHeight },
+      ballast: {
+        mass: ballastMass,
+        offset: ballastOffset,
+        offsetAcross: ballastOffsetAcross,
+        height: ballastHeight
+      },
 
       /* Sideways position of the centre of gravity, from the pole, and the
        * two lengthwise arms it leaves. Equal arms mean a centred load. */
       cgOffset: cgOffset,
+      cgAcross: cgAcross,
       reachPlus: reachPlus,
       reachMinus: reachMinus,
+      acrossPlus: acrossPlus,
+      acrossMinus: acrossMinus,
 
       // answers
       directions: results,

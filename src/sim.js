@@ -182,17 +182,19 @@
      * it stays centred there too. */
     var ballast = result.ballast || { mass: 0, offset: 0, height: 0.18 };
     var sense = result.chosen.edge || 1;
-    var lengthwise = result.chosen.id === 'length' || result.chosen.id === 'lengthFar';
+    var axis = result.chosen.axis;
 
     var halfPlate = d;
     var shift = 0;
     var ballastX = 0;
-    if (lengthwise) {
+    if (axis === 'length') {
       halfPlate = Math.max(result.plate.length / 2, 1e-4);
       shift = sense * (result.plate.offset || 0);
       ballastX = sense * (ballast.offset || 0);
-    } else if (result.chosen.id === 'width') {
+    } else if (axis === 'width') {
       halfPlate = Math.max(result.plate.width / 2, 1e-4);
+      shift = sense * (result.plate.offsetAcross || 0);
+      ballastX = sense * (ballast.offsetAcross || 0);
     }
 
     var plateBackX = shift - halfPlate;

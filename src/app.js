@@ -40,8 +40,10 @@
     { id: 'plateWidth', kind: 'length', key: 'pw', metric: [600, 'mm'], imperial: [24, 'in'] },
     { id: 'plateThickness', kind: 'length', key: 'pt', metric: [12, 'mm'], imperial: [0.5, 'in'] },
     { id: 'plateOffset', kind: 'length', key: 'po', metric: [0, 'mm'], imperial: [0, 'in'] },
+    { id: 'plateOffsetAcross', kind: 'length', key: 'pa', metric: [0, 'mm'], imperial: [0, 'in'] },
     { id: 'poleWeightMass', kind: 'mass', key: 'wm', metric: [0, 'kg'], imperial: [0, 'lb'] },
     { id: 'poleWeightOffset', kind: 'length', key: 'wo', metric: [0, 'mm'], imperial: [0, 'in'] },
+    { id: 'poleWeightOffsetAcross', kind: 'length', key: 'wx', metric: [0, 'mm'], imperial: [0, 'in'] },
     { id: 'poleMass', kind: 'mass', key: 'qm', metric: [8, 'kg'], imperial: [18, 'lb'] },
     { id: 'poleLength', kind: 'length', key: 'ql', metric: [2, 'm'], imperial: [6.5, 'ft'] },
     { id: 'topMass', kind: 'mass', key: 'tm', metric: [0, 'kg'], imperial: [0, 'lb'] },
@@ -548,6 +550,7 @@
      * collide. */
     state.ballastMass = state.poleWeightMass;
     state.ballastOffset = state.poleWeightOffset;
+    state.ballastOffsetAcross = state.poleWeightOffsetAcross;
 
     state.pushDirection = checkedValue('pushDirection') || 'width';
     state.pushAngleDeg = parseFloat($('pushAngleDeg').value) || 0;
@@ -795,8 +798,44 @@
     }
     halfW = Math.max(halfW, 1e-4);
 
+    /* The drawing looks along the push, with the pole at zero and the push
+     * running right, so a case that goes over the other edge is mirrored —
+     * the same convention the simulation uses. Towards a corner there is no
+     * single axis to lay out, so the equivalent square-on arm is drawn
+     * centred, as it always was. */
+    var ballast = result.ballast || { mass: 0, offset: 0, offsetAcross: 0, height: 0.18 };
+    var sense = result.chosen.edge || 1;
+    var axis = result.chosen.axis;
+    var halfPlate = halfW;
+    var shift = 0;
+    var ballastX = 0;
+    var cgX = 0;
+    if (axis === 'length') {
+      halfPlate = Math.max(result.plate.length / 2, 1e-4);
+      shift = sense * (result.plate.offset || 0);
+      ballastX = sense * (ballast.offset || 0);
+      cgX = sense * (result.cgOffset || 0);
+    } else if (axis === 'width') {
+      halfPlate = Math.max(result.plate.width / 2, 1e-4);
+      shift = sense * (result.plate.offsetAcross || 0);
+      ballastX = sense * (ballast.offsetAcross || 0);
+      cgX = sense * (result.cgAcross || 0);
+    }
+    var pivotWorldX = shift + halfPlate;
+    var ballastHalfW = Math.min(halfPlate * 0.3, Math.max(0.05, halfPlate * 0.18));
+
+    /* Fit to everything that actually gets drawn, not to the plate alone:
+     * weights can hang off its edge and the pole need not be over it. */
+    var spanLo = Math.min(0, shift - halfPlate);
+    var spanHi = Math.max(0, shift + halfPlate);
+    if (ballast.mass > 0) {
+      spanLo = Math.min(spanLo, ballastX - ballastHalfW);
+      spanHi = Math.max(spanHi, ballastX + ballastHalfW);
+    }
+    var spanX = Math.max(spanHi - spanLo, 1e-4);
+
     var worldH = Math.max(result.poleTop, result.pushHeight, 1e-4);
-    var scale = Math.min(availW / (2 * halfW), (VH_MAX - padT - padB) / worldH);
+    var scale = Math.min(availW / spanX, (VH_MAX - padT - padB) / worldH);
 
     /* Shrink the canvas to whatever the object actually needs. A wide, squat
      * assembly is limited by the width, and would otherwise sit at the bottom
@@ -804,7 +843,8 @@
     var VH = Math.min(VH_MAX, Math.max(VH_MIN, padT + worldH * scale + padB));
 
     var groundY = VH - padB;
-    var cx = padL + availW / 2;
+    // centre what is drawn, which is no longer centred on the pole
+    var cx = padL + availW / 2 - ((spanLo + spanHi) / 2) * scale;
     var X = function (x) {
       return cx + x * scale;
     };
@@ -825,9 +865,9 @@
     var plateTopY = groundY - plateThickPx;
     parts.push(
       tag('rect', {
-        x: r1(X(-halfW)),
+        x: r1(X(shift - halfPlate)),
         y: r1(plateTopY),
-        width: r1(2 * halfW * scale),
+        width: r1(2 * halfPlate * scale),
         height: r1(plateThickPx),
         class: 'dg-plate'
       })
@@ -839,7 +879,7 @@
     if (result.pole.length > 0 && plateTopY - poleTopY > 0.5) {
       parts.push(
         tag('rect', {
-          x: r1(cx - poleW / 2),
+          x: r1(X(0) - poleW / 2),
           y: r1(poleTopY),
           width: poleW,
           height: r1(plateTopY - poleTopY),
@@ -850,29 +890,44 @@
 
     /* anything bolted to the top */
     if (result.topMass > 0) {
-      parts.push(tag('circle', { cx: r1(cx), cy: r1(poleTopY), r: 8, class: 'dg-top-mass' }));
+      parts.push(tag('circle', { cx: r1(X(0)), cy: r1(poleTopY), r: 8, class: 'dg-top-mass' }));
+    }
+
+    /* weights set on the plate */
+    if (ballast.mass > 0) {
+      var bH = Math.max(ballast.height * scale, 5);
+      parts.push(
+        tag('rect', {
+          x: r1(X(ballastX - ballastHalfW)),
+          y: r1(plateTopY - bH),
+          width: r1(2 * ballastHalfW * scale),
+          height: r1(bH),
+          class: 'dg-ballast'
+        })
+      );
     }
 
     /* centre of mass, with the weight acting down through it */
     var cgY = Y(result.cgHeight);
+    var cgPx = X(cgX);
     var cgR = 7.5;
-    parts.push(tag('circle', { cx: r1(cx), cy: r1(cgY), r: cgR, class: 'dg-cg-ring' }));
+    parts.push(tag('circle', { cx: r1(cgPx), cy: r1(cgY), r: cgR, class: 'dg-cg-ring' }));
     parts.push(
       tag('path', {
-        d: 'M' + r1(cx) + ',' + r1(cgY) + ' L' + r1(cx + cgR) + ',' + r1(cgY) +
-           ' A' + cgR + ',' + cgR + ' 0 0 0 ' + r1(cx) + ',' + r1(cgY - cgR) + ' Z',
+        d: 'M' + r1(cgPx) + ',' + r1(cgY) + ' L' + r1(cgPx + cgR) + ',' + r1(cgY) +
+           ' A' + cgR + ',' + cgR + ' 0 0 0 ' + r1(cgPx) + ',' + r1(cgY - cgR) + ' Z',
         class: 'dg-cg-quad'
       })
     );
     parts.push(
       tag('path', {
-        d: 'M' + r1(cx) + ',' + r1(cgY) + ' L' + r1(cx - cgR) + ',' + r1(cgY) +
-           ' A' + cgR + ',' + cgR + ' 0 0 0 ' + r1(cx) + ',' + r1(cgY + cgR) + ' Z',
+        d: 'M' + r1(cgPx) + ',' + r1(cgY) + ' L' + r1(cgPx - cgR) + ',' + r1(cgY) +
+           ' A' + cgR + ',' + cgR + ' 0 0 0 ' + r1(cgPx) + ',' + r1(cgY + cgR) + ' Z',
         class: 'dg-cg-quad'
       })
     );
 
-    var wx = cx - 21;
+    var wx = cgPx - 21;
     var wTop = cgY + 2;
     // stop short of the plate rather than drawing through it — with a low
     // centre of mass there may be no room at all, and then it's left out
@@ -882,12 +937,12 @@
       parts.push(head(wx, wBottom, 0, 1, 8, 'dg-weight-fill'));
       parts.push(text(wx - 5, (wTop + wBottom) / 2 + 3, 'W', 'dg-label dg-label--muted', 'end'));
     }
-    parts.push(text(cx + cgR + 5, cgY - cgR - 2, 'centre of mass', 'dg-label dg-label--muted'));
+    parts.push(text(cgPx + cgR + 5, cgY - cgR - 2, 'centre of mass', 'dg-label dg-label--muted'));
 
     /* the applied force */
-    var tipX = cx;
+    var tipX = X(0);
     var tipY = Y(result.pushHeight);
-    var len = Math.min(arrowLen, Math.max(24, cx - 10));
+    var len = Math.min(arrowLen, Math.max(24, tipX - 10));
     var tailX = tipX - len * Math.cos(theta);
     var tailY = tipY - len * Math.sin(theta);
     parts.push(line(tailX, tailY, tipX, tipY, 'dg-force'));
@@ -895,7 +950,7 @@
     parts.push(text(tailX - 4, tailY - 5, 'F', 'dg-label dg-label--force', 'end'));
 
     /* pivot edge */
-    var pivotX = X(halfW);
+    var pivotX = X(pivotWorldX);
     parts.push(
       tag('polygon', {
         points:
@@ -909,13 +964,15 @@
     parts.push(text(pivotX + 9, groundY - 7, 'pivot', 'dg-label dg-label--force'));
 
     /* lever arm, centre to pivot */
+    /* From the centre of gravity, not from the pole: that is what d is, and
+     * with an off-centre base or weights on one side the two part company. */
     var dimY = groundY + 30;
-    parts.push(line(cx, plateTopY, cx, dimY + 5, 'dg-guide'));
+    parts.push(line(cgPx, plateTopY, cgPx, dimY + 5, 'dg-guide'));
     parts.push(line(pivotX, groundY, pivotX, dimY + 5, 'dg-guide'));
     parts.push(
-      dimension(cx, dimY, pivotX, dimY, true, function () {
+      dimension(cgPx, dimY, pivotX, dimY, true, function () {
         return text(
-          (cx + pivotX) / 2,
+          (cgPx + pivotX) / 2,
           dimY - 8, // clear of the end ticks, which reach 4px either side
 
           'd = ' + fmtLength(halfW),
@@ -968,52 +1025,112 @@
     var pad = 30;
     var a = result.plate.length || 1;
     var b = result.plate.width || 1;
-    var scale = Math.min((S - 2 * pad) / a, (S - 2 * pad) / b);
-    var w = a * scale;
-    var h = b * scale;
-    var x0 = (S - w) / 2;
-    var y0 = (S - h) / 2;
-    var cx = S / 2;
-    var cy = S / 2;
-    var dir = result.chosen.id;
+    var ballast = result.ballast || { mass: 0, offset: 0, offsetAcross: 0 };
+
+    /* Looking down: the length axis runs across the drawing, the width axis
+     * down it. The pole is the origin, and the plate hangs off it wherever
+     * its offsets put it — which is the only view that shows an offset
+     * across the width at all. */
+    var offX = result.plate.offset || 0;
+    var offY = result.plate.offsetAcross || 0;
+    var wX = ballast.offset || 0;
+    var wY = ballast.offsetAcross || 0;
+    var bHalf = Math.max(Math.min(a, b) * 0.12, 1e-3);
+
+    var loX = Math.min(0, offX - a / 2);
+    var hiX = Math.max(0, offX + a / 2);
+    var loY = Math.min(0, offY - b / 2);
+    var hiY = Math.max(0, offY + b / 2);
+    if (ballast.mass > 0) {
+      loX = Math.min(loX, wX - bHalf);
+      hiX = Math.max(hiX, wX + bHalf);
+      loY = Math.min(loY, wY - bHalf);
+      hiY = Math.max(hiY, wY + bHalf);
+    }
+    var scale = Math.min(
+      (S - 2 * pad) / Math.max(hiX - loX, 1e-4),
+      (S - 2 * pad) / Math.max(hiY - loY, 1e-4)
+    );
+    var ox = S / 2 - ((loX + hiX) / 2) * scale;
+    var oy = S / 2 - ((loY + hiY) / 2) * scale;
+    var X = function (x) { return ox + x * scale; };
+    var Y = function (y) { return oy + y * scale; };
+
+    var dir = result.chosen.axis;
+    var sgn = result.chosen.edge || 1;
+    // the near edge on each axis, for the corner case which needs both
+    var lenEdge = result.byDirection.length ? result.byDirection.length.edge : 1;
+    var widEdge = result.byDirection.width ? result.byDirection.width.edge : 1;
 
     var parts = [];
 
     parts.push(
-      tag('rect', { x: r1(x0), y: r1(y0), width: r1(w), height: r1(h), class: 'dg-plan-face' })
+      tag('rect', {
+        x: r1(X(offX - a / 2)), y: r1(Y(offY - b / 2)),
+        width: r1(a * scale), height: r1(b * scale), class: 'dg-plan-face'
+      })
     );
 
     /* highlight the edge (or edges) it would pivot about */
-    if (dir === 'length' || dir === 'corner') {
-      parts.push(line(x0 + w, y0, x0 + w, y0 + h, 'dg-plan-edge'));
-    }
-    if (dir === 'width' || dir === 'corner') {
-      parts.push(line(x0, y0 + h, x0 + w, y0 + h, 'dg-plan-edge'));
+    var lenPivot = function (e) {
+      var px = X(offX + e * (a / 2));
+      parts.push(line(px, Y(offY - b / 2), px, Y(offY + b / 2), 'dg-plan-edge'));
+    };
+    var widPivot = function (e) {
+      var py = Y(offY + e * (b / 2));
+      parts.push(line(X(offX - a / 2), py, X(offX + a / 2), py, 'dg-plan-edge'));
+    };
+    if (dir === 'length') lenPivot(sgn);
+    if (dir === 'width') widPivot(sgn);
+    if (dir === 'corner') { lenPivot(lenEdge); widPivot(widEdge); }
+
+    /* weights, where they actually sit */
+    if (ballast.mass > 0) {
+      parts.push(
+        tag('rect', {
+          x: r1(X(wX - bHalf)), y: r1(Y(wY - bHalf)),
+          width: r1(2 * bHalf * scale), height: r1(2 * bHalf * scale),
+          class: 'dg-ballast'
+        })
+      );
     }
 
-    /* push direction, from the centre outwards */
-    var tx;
-    var ty;
-    if (dir === 'length') {
-      tx = x0 + w + 12;
-      ty = cy;
-    } else if (dir === 'width') {
-      tx = cx;
-      ty = y0 + h + 12;
-    } else {
-      tx = x0 + w + 9;
-      ty = y0 + h + 9;
-      parts.push(line(cx, cy, x0 + w, y0 + h, 'dg-guide'));
+    /* the push, from the pole outwards */
+    var px0 = X(0);
+    var py0 = Y(0);
+    var ux = dir === 'length' ? sgn : dir === 'corner' ? lenEdge : 0;
+    var uy = dir === 'width' ? sgn : dir === 'corner' ? widEdge : 0;
+    var mag = Math.hypot(ux, uy) || 1;
+    /* Stop just past the edge it goes over, rather than at a fixed length:
+     * the arrow then points at the pivot instead of running out into the
+     * dimension labels. */
+    var edgeX = X(offX + (dir === 'width' ? 0 : (dir === 'corner' ? lenEdge : sgn)) * (a / 2));
+    var edgeY = Y(offY + (dir === 'length' ? 0 : (dir === 'corner' ? widEdge : sgn)) * (b / 2));
+    var reach = Math.min(
+      Math.hypot(dir === 'width' ? 0 : edgeX - px0, dir === 'length' ? 0 : edgeY - py0) + 10,
+      (S - 2 * pad) / 2 + 12
+    );
+    var tx = px0 + (ux / mag) * reach;
+    var ty = py0 + (uy / mag) * reach;
+    if (dir === 'corner') {
+      parts.push(line(px0, py0, X(offX + lenEdge * (a / 2)), Y(offY + widEdge * (b / 2)), 'dg-guide'));
     }
-    parts.push(line(cx, cy, tx, ty, 'dg-force'));
-    parts.push(head(tx, ty, tx - cx, ty - cy, 9, 'dg-force-fill'));
+    parts.push(line(px0, py0, tx, ty, 'dg-force'));
+    parts.push(head(tx, ty, tx - px0, ty - py0, 9, 'dg-force-fill'));
 
-    parts.push(tag('circle', { cx: cx, cy: cy, r: 2.5, class: 'dg-cg-quad' }));
+    /* the pole, and the centre of gravity the arms are measured from */
+    parts.push(tag('circle', { cx: r1(px0), cy: r1(py0), r: 3, class: 'dg-pole' }));
+    parts.push(
+      tag('circle', {
+        cx: r1(X(result.cgOffset || 0)), cy: r1(Y(result.cgAcross || 0)),
+        r: 2.5, class: 'dg-cg-quad'
+      })
+    );
 
-    parts.push(text(cx, y0 - 9, fmtLength(a), 'dg-label dg-label--muted', 'middle'));
+    parts.push(text(X(offX), r1(Y(offY - b / 2)) - 9, fmtLength(a), 'dg-label dg-label--muted', 'middle'));
     parts.push(
       text(0, 0, fmtLength(b), 'dg-label dg-label--muted', 'middle',
-        'translate(' + r1(x0 - 9) + ',' + r1(cy) + ') rotate(-90)')
+        'translate(' + r1(X(offX - a / 2) - 9) + ',' + r1(Y(offY)) + ') rotate(-90)')
     );
 
     return tag(
@@ -3134,16 +3251,23 @@
     /* Offset the base or load one side and the two ends stop being the same
      * push, so the long way becomes a choice of its own. Centred, it is the
      * same number twice and only clutters the list. */
-    var lopsided = !!result.byDirection.lengthFar;
-    var farLabel = $('dir-lengthFar-label');
-    if (farLabel) farLabel.hidden = !lopsided;
-    var lengthText = $('dir-length-text');
-    if (lengthText) {
-      lengthText.textContent = lopsided ? 'Along the length, the short way' : 'Along the length';
-    }
-    if (!lopsided && checkedValue('pushDirection') === 'lengthFar') {
-      setChecked('pushDirection', 'length');
-    }
+    [
+      { axis: 'length', far: 'lengthFar', word: 'length' },
+      { axis: 'width', far: 'widthFar', word: 'width' }
+    ].forEach(function (pair) {
+      var lopsided = !!result.byDirection[pair.far];
+      var farLabel = $('dir-' + pair.far + '-label');
+      if (farLabel) farLabel.hidden = !lopsided;
+      var nearText = $('dir-' + pair.axis + '-text');
+      if (nearText) {
+        nearText.textContent = lopsided
+          ? 'Along the ' + pair.word + ', the short way'
+          : 'Along the ' + pair.word;
+      }
+      if (!lopsided && checkedValue('pushDirection') === pair.far) {
+        setChecked('pushDirection', pair.axis);
+      }
+    });
   }
 
   function renderWorking(result) {

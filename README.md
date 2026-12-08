@@ -165,8 +165,17 @@ gravity walks off the end of the plate: past that line there is no force to
 report, because it is already going over, and the app says so rather than
 printing a negative arm.
 
-A lengthwise offset leaves the across-the-width push alone. That pivot runs
-along the length, so a shift parallel to it changes no moment arm at all.
+Both horizontal axes work this way, independently. A shift along the length
+leaves the across-the-width arms exactly as they were — that pivot runs along
+the length, so a shift parallel to it changes no moment arm at all — and a
+shift across the width leaves the lengthwise arms alone for the same reason.
+Offset both and each axis keeps its own pair of arms; the corner is then
+measured to whichever corner the two near edges meet at.
+
+Which means a plate that is off-centre along the length shows no change at all
+in the across-the-width push, and the app's default push is across the width.
+If you offset a base and nothing moves, that is why: switch the direction, or
+use the plan view, which is the one drawing that shows both axes at once.
 
 ### The best angle is slightly upwards
 

@@ -410,3 +410,83 @@ test('a centred plate with nothing on it is the three-way choice it always was',
   near(r.reachPlus, 0.25);
   near(r.reachMinus, 0.25);
 });
+
+/*
+ * The same thing on the perpendicular axis. A base can be off-centre either
+ * way, or both, and weights can sit anywhere on it, so each axis gets its own
+ * pair of arms and the corner is measured to the nearest corner of the two.
+ */
+
+test('the base can be off-centre across the width too', () => {
+  // 0.5 m wide plate shifted 0.1 m across; 20 kg of plate against 30 kg total
+  const r = P.solve({ ...baseline, plateLength: 0.6, plateOffsetAcross: 0.1 });
+  assert.equal(r.ok, true);
+  near(r.cgAcross, 1 / 15);
+  near(r.acrossPlus, 17 / 60);
+  near(r.acrossMinus, 13 / 60);
+  near(r.acrossPlus + r.acrossMinus, 0.5); // the arms share the plate's width
+
+  near(r.byDirection.width.tipForce, 32.5);    // 300 * (13/60) / 2
+  near(r.byDirection.widthFar.tipForce, 42.5); // 300 * (17/60) / 2
+});
+
+test('the two axes are independent', () => {
+  const alongOnly = P.solve({ ...baseline, plateLength: 0.6, plateOffset: 0.1 });
+  const acrossOnly = P.solve({ ...baseline, plateLength: 0.6, plateOffsetAcross: 0.1 });
+  const both = P.solve({
+    ...baseline, plateLength: 0.6, plateOffset: 0.1, plateOffsetAcross: 0.1
+  });
+
+  // shifting across the width leaves the lengthwise arms exactly as they were
+  near(both.reachPlus, alongOnly.reachPlus);
+  near(both.reachMinus, alongOnly.reachMinus);
+  // and shifting along the length leaves the across-the-width arms alone
+  near(both.acrossPlus, acrossOnly.acrossPlus);
+  near(both.acrossMinus, acrossOnly.acrossMinus);
+  // a lengthwise shift alone cannot move the across arms off centre
+  near(alongOnly.acrossPlus, 0.25);
+  near(alongOnly.acrossMinus, 0.25);
+});
+
+test('the corner is measured to the nearest corner', () => {
+  const r = P.solve({
+    ...baseline, plateLength: 0.6, plateOffset: 0.1, plateOffsetAcross: 0.1
+  });
+  // nearest arms are 4/15 along and 13/60 across
+  near(r.byDirection.length.d, 4 / 15);
+  near(r.byDirection.width.d, 13 / 60);
+  // and the corner's equivalent square-on arm is the diagonal of those two
+  near(r.byDirection.corner.leverArm, Math.hypot(4 / 15, 13 / 60));
+  near(r.byDirection.corner.tipForce, (300 * Math.hypot(4 / 15, 13 / 60)) / 2);
+});
+
+test('weights can be placed across the width as well as along', () => {
+  const r = P.solve({
+    ...baseline, plateLength: 0.6, ballastMass: 60, ballastOffsetAcross: -0.2
+  });
+  assert.equal(r.ok, true);
+  near(r.totalMass, 90);
+  near(r.cgAcross, -2 / 15);            // 60 * -0.2 / 90
+  near(r.cgOffset, 0);                  // nothing moved it along the length
+  near(r.acrossMinus, 0.25 - 2 / 15);
+  near(r.byDirection.width.tipForce, (900 * (0.25 - 2 / 15)) / 2);
+});
+
+test('every direction carries the axis and edge the drawings lay out from', () => {
+  // dropping either silently sends the diagrams and the simulation down the
+  // centred path, where an offset base draws as though it were centred and
+  // the force still comes out right — so nothing else catches it
+  const r = P.solve({
+    ...baseline, plateLength: 0.6, plateOffset: 0.1, plateOffsetAcross: -0.05,
+    ballastMass: 40, ballastOffset: 0.2
+  });
+  const want = {
+    length: 'length', lengthFar: 'length',
+    width: 'width', widthFar: 'width', corner: 'corner'
+  };
+  for (const d of r.directions) {
+    assert.equal(d.axis, want[d.id], `${d.id} should sit on the ${want[d.id]} axis`);
+    assert.ok(d.edge === 1 || d.edge === -1, `${d.id} needs an edge sign, got ${d.edge}`);
+  }
+  assert.equal(r.chosen.axis, want[r.chosen.id]);
+});

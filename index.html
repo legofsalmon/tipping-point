@@ -225,17 +225,26 @@
             </div>
 
             <div class="field">
-              <label for="plateOffset">Offset from the pole</label>
+              <label for="plateOffset">Offset along the length</label>
               <div class="input-row">
                 <input class="ds-field ds-field--numeric" id="plateOffset" type="number" inputmode="decimal" step="any" />
                 <select id="plateOffset-unit" class="ds-field unit" data-units="length" aria-label="Baseplate offset unit"></select>
               </div>
               <p class="hint">
-                How far the plate's centre sits from the pole, measured along its length.
-                Zero is centred. Which way you call positive does not matter, as long as
-                the weights below are measured the same way — the two ends then need
-                different pushes, and both are listed.
+                How far the plate's centre sits from the pole. Zero is centred. Which way
+                you call positive does not matter, as long as the weights below are
+                measured the same way — the two ends then need different pushes, and both
+                are listed.
               </p>
+            </div>
+
+            <div class="field">
+              <label for="plateOffsetAcross">Offset across the width</label>
+              <div class="input-row">
+                <input class="ds-field ds-field--numeric" id="plateOffsetAcross" type="number" inputmode="decimal" step="any" />
+                <select id="plateOffsetAcross-unit" class="ds-field unit" data-units="length" aria-label="Baseplate offset across unit"></select>
+              </div>
+              <p class="hint">The same, on the other horizontal axis. The plan view shows both.</p>
             </div>
           </fieldset>
 
@@ -252,15 +261,23 @@
             </div>
 
             <div class="field">
-              <label for="poleWeightOffset">Where they sit</label>
+              <label for="poleWeightOffset">Where they sit, along the length</label>
               <div class="input-row">
                 <input class="ds-field ds-field--numeric" id="poleWeightOffset" type="number" inputmode="decimal" step="any" />
                 <select id="poleWeightOffset-unit" class="ds-field unit" data-units="length" aria-label="Added weight position unit"></select>
               </div>
               <p class="hint">
-                From the pole, measured the same way as the offset above. Put them on the
+                From the pole, measured the same way as the offsets above. Put them on the
                 side the plate reaches furthest and they buy you the most.
               </p>
+            </div>
+
+            <div class="field">
+              <label for="poleWeightOffsetAcross">Where they sit, across the width</label>
+              <div class="input-row">
+                <input class="ds-field ds-field--numeric" id="poleWeightOffsetAcross" type="number" inputmode="decimal" step="any" />
+                <select id="poleWeightOffsetAcross-unit" class="ds-field unit" data-units="length" aria-label="Added weight position across unit"></select>
+              </div>
             </div>
           </fieldset>
 
@@ -291,9 +308,13 @@
             <div class="field">
               <span class="label" id="direction-label">Direction</span>
               <div class="seg seg--stack" role="radiogroup" aria-labelledby="direction-label">
-                <label>
+                <label id="dir-width-label">
                   <input type="radio" name="pushDirection" value="width" checked />
-                  <span>Along the width <small id="seg-arm-width"></small></span>
+                  <span><span id="dir-width-text">Along the width</span> <small id="seg-arm-width"></small></span>
+                </label>
+                <label id="dir-widthFar-label" hidden>
+                  <input type="radio" name="pushDirection" value="widthFar" />
+                  <span>Along the width, the long way <small id="seg-arm-widthFar"></small></span>
                 </label>
                 <label id="dir-length-label">
                   <input type="radio" name="pushDirection" value="length" />
