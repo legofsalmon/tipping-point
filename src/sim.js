@@ -175,33 +175,71 @@
     // a visual thickness for the pole — it has no diameter of its own
     var halfPole = Math.max(0.012, Math.min(0.05, d * 0.14));
 
+    /* The pole stands at x = 0 and the push runs towards +x, so a case that
+     * goes over the other end edge is built mirrored. Across the width the
+     * lengthwise offset is parallel to the pivot line and cannot show; towards
+     * a corner the whole thing is already an equivalent-arm approximation, so
+     * it stays centred there too. */
+    var ballast = result.ballast || { mass: 0, offset: 0, height: 0.18 };
+    var sense = result.chosen.edge || 1;
+    var lengthwise = result.chosen.id === 'length' || result.chosen.id === 'lengthFar';
+
+    var halfPlate = d;
+    var shift = 0;
+    var ballastX = 0;
+    if (lengthwise) {
+      halfPlate = Math.max(result.plate.length / 2, 1e-4);
+      shift = sense * (result.plate.offset || 0);
+      ballastX = sense * (ballast.offset || 0);
+    } else if (result.chosen.id === 'width') {
+      halfPlate = Math.max(result.plate.width / 2, 1e-4);
+    }
+
+    var plateBackX = shift - halfPlate;
+    var plateFrontX = shift + halfPlate;
+    var ballastHalf = Math.min(halfPlate * 0.3, Math.max(0.05, halfPlate * 0.18));
+
+    var parts = [
+      {
+        name: 'baseplate',
+        mass: result.plate.mass,
+        x: shift,
+        y: t / 2,
+        icm: (result.plate.mass * (4 * halfPlate * halfPlate + t * t)) / 12
+      },
+      {
+        name: 'pole',
+        mass: result.pole.mass,
+        x: 0,
+        y: t + L / 2,
+        icm: (result.pole.mass * L * L) / 12
+      },
+      { name: 'top weight', mass: result.topMass, x: 0, y: poleTop, icm: 0 },
+      { name: 'weights', mass: ballast.mass, x: ballastX, y: t + ballast.height / 2, icm: 0 }
+    ];
+
+    var shapes = [
+      { x0: plateBackX, y0: 0, x1: plateFrontX, y1: t, role: 'plate' },
+      { x0: -halfPole, y0: t, x1: halfPole, y1: poleTop, role: 'pole' }
+    ];
+    if (ballast.mass > 0) {
+      shapes.push({
+        x0: ballastX - ballastHalf,
+        y0: t,
+        x1: ballastX + ballastHalf,
+        y1: t + ballast.height,
+        role: 'ballast'
+      });
+    }
+
     var body = makeBodyFromParts({
       g: result.gravity,
       mu: result.friction == null ? 0.6 : result.friction,
       pushAngleDeg: result.pushAngleDeg,
-      // pole on the centreline at x = 0, tipping edge a lever arm away
-      pivotX: d,
-      parts: [
-        {
-          name: 'baseplate',
-          mass: result.plate.mass,
-          x: 0,
-          y: t / 2,
-          icm: (result.plate.mass * (4 * d * d + t * t)) / 12
-        },
-        {
-          name: 'pole',
-          mass: result.pole.mass,
-          x: 0,
-          y: t + L / 2,
-          icm: (result.pole.mass * L * L) / 12
-        },
-        { name: 'top weight', mass: result.topMass, x: 0, y: poleTop, icm: 0 }
-      ],
-      shapes: [
-        { x0: -d, y0: 0, x1: d, y1: t, role: 'plate' },
-        { x0: -halfPole, y0: t, x1: halfPole, y1: poleTop, role: 'pole' }
-      ],
+      // the edge it goes over, which is the front of the plate in this frame
+      pivotX: plateFrontX,
+      parts: parts,
+      shapes: shapes,
       markers: result.topMass > 0 ? [{ x: 0, y: poleTop, role: 'load' }] : [],
       push: { x: 0, y: hPush },
       endPoint: { x: 0, y: poleTop }
@@ -213,7 +251,7 @@
     /* Half the footprint in the tipping plane. It happens to equal body.d for
      * a centreline load, but only by coincidence — anything drawn against the
      * footprint wants this, not that. */
-    body.halfBase = d;
+    body.halfBase = halfPlate;
     return body;
   }
 

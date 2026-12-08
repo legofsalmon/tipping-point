@@ -218,6 +218,45 @@
                 <select id="plateThickness-unit" class="unit" data-units="length" aria-label="Baseplate thickness unit"></select>
               </div>
             </div>
+
+            <div class="field">
+              <label for="plateOffset">Offset from the pole</label>
+              <div class="input-row">
+                <input id="plateOffset" type="number" inputmode="decimal" step="any" />
+                <select id="plateOffset-unit" class="unit" data-units="length" aria-label="Baseplate offset unit"></select>
+              </div>
+              <p class="hint">
+                How far the plate's centre sits from the pole, measured along its length.
+                Zero is centred. Which way you call positive does not matter, as long as
+                the weights below are measured the same way — the two ends then need
+                different pushes, and both are listed.
+              </p>
+            </div>
+          </fieldset>
+
+          <fieldset class="pole-only">
+            <legend>Weights on the base</legend>
+
+            <div class="field">
+              <label for="poleWeightMass">Added weight</label>
+              <div class="input-row">
+                <input id="poleWeightMass" type="number" inputmode="decimal" step="any" min="0" />
+                <select id="poleWeightMass-unit" class="unit" data-units="mass" aria-label="Added weight unit"></select>
+              </div>
+              <p class="hint">Stage weights, sandbags, ballast — whatever is sat on the plate.</p>
+            </div>
+
+            <div class="field">
+              <label for="poleWeightOffset">Where they sit</label>
+              <div class="input-row">
+                <input id="poleWeightOffset" type="number" inputmode="decimal" step="any" />
+                <select id="poleWeightOffset-unit" class="unit" data-units="length" aria-label="Added weight position unit"></select>
+              </div>
+              <p class="hint">
+                From the pole, measured the same way as the offset above. Put them on the
+                side the plate reaches furthest and they buy you the most.
+              </p>
+            </div>
           </fieldset>
 
           <fieldset class="pole-only">
@@ -251,9 +290,13 @@
                   <input type="radio" name="pushDirection" value="width" checked />
                   <span>Along the width <small id="seg-arm-width"></small></span>
                 </label>
-                <label>
+                <label id="dir-length-label">
                   <input type="radio" name="pushDirection" value="length" />
-                  <span>Along the length <small id="seg-arm-length"></small></span>
+                  <span><span id="dir-length-text">Along the length</span> <small id="seg-arm-length"></small></span>
+                </label>
+                <label id="dir-lengthFar-label" hidden>
+                  <input type="radio" name="pushDirection" value="lengthFar" />
+                  <span>Along the length, the long way <small id="seg-arm-lengthFar"></small></span>
                 </label>
                 <label>
                   <input type="radio" name="pushDirection" value="corner" />

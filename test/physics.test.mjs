@@ -338,3 +338,75 @@ test('worked example: a 2 m sign post on a 600 mm square 40 kg base', () => {
   // grippy floor, so it tips rather than slides
   assert.equal(r.mode, 'tip');
 });
+
+/*
+ * An offset baseplate, and weights set on it.
+ *
+ * Both do the same thing physically — move the centre of gravity sideways —
+ * so the two lengthwise lever arms stop being equal and one end becomes
+ * easier to tip over than the other. Arms below are worked from
+ *   cgOffset = (plateMass*plateOffset + ballastMass*ballastOffset) / totalMass
+ * and the forces from F = W*d/h, h = 2 m, g = 10.
+ */
+
+test('an offset baseplate parts the two lengthwise arms', () => {
+  // plate 0.6 long, shifted 0.1 m towards the +length end
+  const r = P.solve({ ...baseline, plateLength: 0.6, plateOffset: 0.1 });
+  assert.equal(r.ok, true);
+
+  // 20 kg of plate at +0.1, 10 kg of pole on the pole axis, over 30 kg
+  near(r.cgOffset, 1 / 15);
+  near(r.reachPlus, 1 / 3);          // 0.1 + 0.3 - 1/15
+  near(r.reachMinus, 4 / 15);        // 1/15 + 0.2
+  near(r.reachPlus + r.reachMinus, 0.6); // the arms always share the plate
+
+  // W = 300 N, h = 2 m
+  near(r.byDirection.length.tipForce, 40);     // short way:  300 * (4/15) / 2
+  near(r.byDirection.lengthFar.tipForce, 50);  // long way:   300 * (1/3)  / 2
+});
+
+test('weights on the plate move the centre of gravity, not just the total', () => {
+  // 60 kg set 0.25 m back from the pole on a centred 0.6 m plate
+  const r = P.solve({
+    ...baseline, plateLength: 0.6, ballastMass: 60, ballastOffset: -0.25
+  });
+  assert.equal(r.ok, true);
+  near(r.totalMass, 90);
+  near(r.cgOffset, -1 / 6);
+  near(r.reachMinus, 2 / 15);
+  near(r.reachPlus, 7 / 15);
+
+  // W = 900 N now, so both ways get harder — but very unevenly
+  near(r.byDirection.length.tipForce, 60);     // towards the weights
+  near(r.byDirection.lengthFar.tipForce, 210); // away from them
+});
+
+test('a lengthwise offset leaves the across-the-width push alone', () => {
+  // the pivot for a width push runs along the length, so a shift parallel to
+  // it changes no moment arm at all
+  const flat = P.solve({ ...baseline, pushDirection: 'width' });
+  const lopsided = P.solve({ ...baseline, pushDirection: 'width', plateOffset: 0.1 });
+  near(lopsided.byDirection.width.tipForce, flat.byDirection.width.tipForce);
+  near(lopsided.byDirection.width.tipForce, 37.5); // 300 * 0.25 / 2
+});
+
+test('walking the centre of gravity off the plate is an error, not a force', () => {
+  const r = P.solve({
+    ...baseline, plateLength: 0.6, ballastMass: 100, ballastOffset: -0.5
+  });
+  assert.equal(r.ok, false);
+  assert.ok(
+    r.errors.some((e) => /not over the baseplate/.test(e)),
+    `expected an off-the-plate error, got ${JSON.stringify(r.errors)}`
+  );
+});
+
+test('a centred plate with nothing on it is the three-way choice it always was', () => {
+  const r = P.solve(baseline);
+  assert.deepEqual(r.directions.map((d) => d.id), ['length', 'width', 'corner']);
+  assert.equal(r.byDirection.lengthFar, undefined);
+  assert.equal(r.byDirection.length.label, 'Along the length');
+  near(r.cgOffset, 0);
+  near(r.reachPlus, 0.25);
+  near(r.reachMinus, 0.25);
+});

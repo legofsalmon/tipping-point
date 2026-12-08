@@ -99,6 +99,14 @@
     return n;
   }
 
+  /* Signed, unlike nonNeg: an offset that may legitimately point either way
+   * from the pole, where clamping at zero would silently throw half the
+   * range away. */
+  function finiteOr(value, fallback) {
+    var n = Number(value);
+    return isFinite(n) ? n : fallback;
+  }
+
   function degToRad(d) { return (d * Math.PI) / 180; }
   function radToDeg(r) { return (r * 180) / Math.PI; }
   function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
@@ -125,23 +133,64 @@
    */
   var DIRECTION_META = {
     length: { label: 'Along the length', hint: 'square-on to an end edge' },
+    lengthShort: {
+      label: 'Along the length, the short way',
+      hint: 'square-on to the end the base reaches least far'
+    },
+    lengthFar: {
+      label: 'Along the length, the long way',
+      hint: 'square-on to the end the base reaches furthest'
+    },
     width: { label: 'Along the width', hint: 'square-on to a side edge' },
     corner: { label: 'Toward a corner', hint: 'diagonally, straight at a corner' }
   };
 
-  function directionsFor(halfLength, halfWidth) {
-    var halfDiagonal = Math.hypot(halfLength, halfWidth);
-    return [
-      { id: 'length', d: halfLength, c: 1 },
-      { id: 'width', d: halfWidth, c: 1 },
-      {
-        id: 'corner',
-        d: halfLength,
-        c: halfDiagonal > EPS ? halfLength / halfDiagonal : 1
-      }
-    ].map(function (dir) {
-      dir.label = DIRECTION_META[dir.id].label;
-      dir.hint = DIRECTION_META[dir.id].hint;
+  /**
+   * The ways it can go over, as lever arms measured from the centre of
+   * gravity rather than from the pole.
+   *
+   * With the plate centred and nothing set on it the two lengthwise arms are
+   * equal and this is the three-way choice it always was. Offset the base or
+   * put weights on one side and they part company: one end becomes easier to
+   * tip over than the other, and both are worth reporting, so the short way
+   * is listed as the headline case and the long way beside it.
+   *
+   * @param {number} reachA arm from the centre of gravity to one end edge
+   * @param {number} reachB arm to the other end edge
+   */
+  function directionsFor(reachA, reachB, halfWidth) {
+    var near = Math.min(reachA, reachB);
+    var far = Math.max(reachA, reachB);
+    var lopsided = far - near > 1e-9;
+    var halfDiagonal = Math.hypot(near, halfWidth);
+
+    /* Which end edge each lengthwise case goes over, as a sign on the length
+     * axis. The drawing and the simulation need it to know which way round to
+     * build the thing; across the width and towards a corner it does not
+     * apply, and is zero. */
+    var nearEdge = reachA <= reachB ? 1 : -1;
+
+    var list = [{
+      id: 'length', key: lopsided ? 'lengthShort' : 'length',
+      d: near, c: 1, edge: nearEdge
+    }];
+    if (lopsided) {
+      list.push({ id: 'lengthFar', key: 'lengthFar', d: far, c: 1, edge: -nearEdge });
+    }
+    list.push({ id: 'width', key: 'width', d: halfWidth, c: 1, edge: 0 });
+    /* The corner that gives way first is the one on the short end. */
+    list.push({
+      id: 'corner',
+      key: 'corner',
+      d: near,
+      c: halfDiagonal > EPS ? near / halfDiagonal : 1,
+      edge: nearEdge
+    });
+
+    return list.map(function (dir) {
+      dir.label = DIRECTION_META[dir.key].label;
+      dir.hint = DIRECTION_META[dir.key].hint;
+      delete dir.key;
       return dir;
     });
   }
@@ -184,18 +233,42 @@
     var pushHeightGiven = input.pushHeight != null && isFinite(Number(input.pushHeight));
     var pushHeight = pushHeightGiven ? nonNeg(input.pushHeight) : poleTop;
 
-    var totalMass = plateMass + poleMass + topMass;
+    /* The baseplate need not be centred under the pole, and weights can be
+     * set on it. Both are measured from the pole along the length axis,
+     * positive towards the end the lengthwise push is aimed at. Both default
+     * to zero, which is the centred plate this started as. */
+    var plateOffset = finiteOr(input.plateOffset, 0);
+    var ballastMass = nonNeg(input.ballastMass);
+    var ballastOffset = finiteOr(input.ballastOffset, 0);
+    var ballastHeight = positive(input.ballastHeight, 0.18);
+
+    var totalMass = plateMass + poleMass + topMass + ballastMass;
     var weight = totalMass * g;
 
     // Centre of mass height. The plate is a uniform slab, the pole a uniform
-    // rod standing on top of it, any extra mass is a point at the pole top.
+    // rod standing on top of it, any extra mass is a point at the pole top,
+    // and weights sit on the plate.
     var cgHeight = totalMass > EPS
       ? (plateMass * (plateThickness / 2) +
          poleMass * (plateThickness + poleLength / 2) +
-         topMass * poleTop) / totalMass
+         topMass * poleTop +
+         ballastMass * (plateThickness + ballastHeight / 2)) / totalMass
       : 0;
 
-    var directions = directionsFor(plateLength / 2, plateWidth / 2);
+    /* How far the centre of gravity sits from the pole, sideways. Only the
+     * plate and the weights can move it: the pole and anything carried at its
+     * top are on the pole's own axis. About an edge on the ground it is this
+     * horizontal offset that changes the moments — the height the weights are
+     * stacked to does not. */
+    var cgOffset = totalMass > EPS
+      ? (plateMass * plateOffset + ballastMass * ballastOffset) / totalMass
+      : 0;
+
+    var halfLength = plateLength / 2;
+    var reachPlus = plateOffset + halfLength - cgOffset;
+    var reachMinus = cgOffset - (plateOffset - halfLength);
+
+    var directions = directionsFor(reachPlus, reachMinus, plateWidth / 2);
 
     /* Force needed to slide instead of tip.
      *   horizontal push  F*cos0 must beat  mu * N,  N = W + F*sin0
@@ -262,6 +335,7 @@
         hint: dir.hint,
         d: dir.d,
         c: dir.c,
+        edge: dir.edge,
         leverArm: leverArm,
         tipForce: tipForce,
         restoringMoment: weight * dir.d,
@@ -295,6 +369,16 @@
     if (poleLength <= EPS && !pushHeightGiven) errors.push('Enter a pole length.');
     if (pushHeight <= EPS) errors.push('The push has to be applied above ground level.');
 
+    /* Offsetting the base or piling weights on one side can walk the centre
+     * of gravity off the end of the plate. Past that line there is no force
+     * to report, because it is already going over. */
+    if (plateLength > EPS && Math.min(reachPlus, reachMinus) <= EPS) {
+      errors.push(
+        'The centre of gravity is not over the baseplate any more — offset that far it ' +
+        'goes over on its own, with no push at all.'
+      );
+    }
+
     if (!errors.length) {
       if (!isFinite(chosen.tipForce)) {
         warnings.push(
@@ -311,6 +395,20 @@
       }
       if (pushHeightGiven && pushHeight > poleTop + EPS) {
         warnings.push('The push height is above the top of the pole.');
+      }
+      if (ballastMass > EPS && plateLength > EPS &&
+          (ballastOffset > plateOffset + halfLength + EPS ||
+           ballastOffset < plateOffset - halfLength - EPS)) {
+        warnings.push(
+          'The weights are past the edge of the plate. The sums still treat them as ' +
+          'part of the assembly, so check something is actually carrying them there.'
+        );
+      }
+      if (plateLength > EPS && Math.abs(plateOffset) > halfLength + EPS) {
+        warnings.push(
+          'Offset that far, the pole does not stand over the baseplate at all — the ' +
+          'numbers still hold, but something has to carry the pole out to it.'
+        );
       }
       if (cgHeight > EPS && chosen.tiltAngleDeg < 10) {
         warnings.push(
@@ -339,10 +437,18 @@
         mass: plateMass,
         length: plateLength,
         width: plateWidth,
-        thickness: plateThickness
+        thickness: plateThickness,
+        offset: plateOffset
       },
       pole: { mass: poleMass, length: poleLength },
       topMass: topMass,
+      ballast: { mass: ballastMass, offset: ballastOffset, height: ballastHeight },
+
+      /* Sideways position of the centre of gravity, from the pole, and the
+       * two lengthwise arms it leaves. Equal arms mean a centred load. */
+      cgOffset: cgOffset,
+      reachPlus: reachPlus,
+      reachMinus: reachMinus,
 
       // answers
       directions: results,

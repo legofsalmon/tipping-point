@@ -39,6 +39,9 @@
     { id: 'plateLength', kind: 'length', key: 'pl', metric: [600, 'mm'], imperial: [24, 'in'] },
     { id: 'plateWidth', kind: 'length', key: 'pw', metric: [600, 'mm'], imperial: [24, 'in'] },
     { id: 'plateThickness', kind: 'length', key: 'pt', metric: [12, 'mm'], imperial: [0.5, 'in'] },
+    { id: 'plateOffset', kind: 'length', key: 'po', metric: [0, 'mm'], imperial: [0, 'in'] },
+    { id: 'poleWeightMass', kind: 'mass', key: 'wm', metric: [0, 'kg'], imperial: [0, 'lb'] },
+    { id: 'poleWeightOffset', kind: 'length', key: 'wo', metric: [0, 'mm'], imperial: [0, 'in'] },
     { id: 'poleMass', kind: 'mass', key: 'qm', metric: [8, 'kg'], imperial: [18, 'lb'] },
     { id: 'poleLength', kind: 'length', key: 'ql', metric: [2, 'm'], imperial: [6.5, 'ft'] },
     { id: 'topMass', kind: 'mass', key: 'tm', metric: [0, 'kg'], imperial: [0, 'lb'] },
@@ -538,6 +541,13 @@
     FIELDS.forEach(function (field) {
       state[field.id] = fieldBase(field);
     });
+
+    /* The form calls them weights, because that is what they are on a floor;
+     * the solver calls them ballast, because that is what it calls the same
+     * thing on the LED side. The ids differ so the two modes' inputs cannot
+     * collide. */
+    state.ballastMass = state.poleWeightMass;
+    state.ballastOffset = state.poleWeightOffset;
 
     state.pushDirection = checkedValue('pushDirection') || 'width';
     state.pushAngleDeg = parseFloat($('pushAngleDeg').value) || 0;
@@ -3063,11 +3073,19 @@
     $('out-stats').innerHTML = out.join('');
   }
 
+  /* An arm that has gone negative means the centre of gravity is already past
+   * that edge: it is not a short push, it is no push at all. Printing the
+   * negative number — and the negative force that falls out of it — would
+   * read as a bug rather than as the warning it is. */
+  function wentOver(d) {
+    return !(d.leverArm > 0);
+  }
+
   function renderCompare(result, forceUnit) {
     // one unit for the whole column, chosen from the biggest arm, so the
     // numbers can be compared at a glance
     var arms = result.directions.map(function (d) {
-      return isFinite(d.leverArm) ? d.leverArm : 0;
+      return isFinite(d.leverArm) && d.leverArm > 0 ? d.leverArm : 0;
     });
     var armUnit = pickLengthUnit(Math.max.apply(null, arms));
 
@@ -3075,20 +3093,22 @@
     var minForce = Math.min.apply(
       null,
       result.directions.map(function (d) {
-        return d.tipForce;
+        return wentOver(d) ? Infinity : d.tipForce;
       })
     );
 
     var rows = result.directions
       .map(function (d) {
         var isCurrent = d.id === result.chosen.id;
-        var isEasiest = isFinite(d.tipForce) && d.tipForce <= minForce * (1 + 1e-9);
+        var over = wentOver(d);
+        var isEasiest = !over && isFinite(d.tipForce) && d.tipForce <= minForce * (1 + 1e-9);
         return (
           '<tr class="' + (isCurrent ? 'is-current' : '') + '">' +
           '<td>' + esc(d.label) +
-          (isEasiest ? ' <span class="tag">easiest</span>' : '') + '</td>' +
-          '<td>' + esc(fmtLengthIn(d.leverArm, armUnit)) + '</td>' +
-          '<td>' + esc(fmtForce(d.tipForce, forceUnit)) + '</td>' +
+          (isEasiest ? ' <span class="tag">easiest</span>' : '') +
+          (over ? ' <span class="tag">already over</span>' : '') + '</td>' +
+          '<td>' + (over ? '—' : esc(fmtLengthIn(d.leverArm, armUnit))) + '</td>' +
+          '<td>' + (over ? '—' : esc(fmtForce(d.tipForce, forceUnit))) + '</td>' +
           '</tr>'
         );
       })
@@ -3098,8 +3118,26 @@
     // mirror the lever arms onto the direction picker
     result.directions.forEach(function (d) {
       var el = $('seg-arm-' + d.id);
-      if (el) el.textContent = 'lever arm ' + fmtLengthIn(d.leverArm, armUnit);
+      if (el) {
+        el.textContent = wentOver(d)
+          ? 'already over this edge'
+          : 'lever arm ' + fmtLengthIn(d.leverArm, armUnit);
+      }
     });
+
+    /* Offset the base or load one side and the two ends stop being the same
+     * push, so the long way becomes a choice of its own. Centred, it is the
+     * same number twice and only clutters the list. */
+    var lopsided = !!result.byDirection.lengthFar;
+    var farLabel = $('dir-lengthFar-label');
+    if (farLabel) farLabel.hidden = !lopsided;
+    var lengthText = $('dir-length-text');
+    if (lengthText) {
+      lengthText.textContent = lopsided ? 'Along the length, the short way' : 'Along the length';
+    }
+    if (!lopsided && checkedValue('pushDirection') === 'lengthFar') {
+      setChecked('pushDirection', 'length');
+    }
   }
 
   function renderWorking(result) {

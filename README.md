@@ -128,6 +128,37 @@ So a corner is the *hardest* direction, not the easiest — pushing diagonally a
 a square base needs about 1.41× the force of pushing square-on. The easiest
 direction is always square-on, across the plate's shortest dimension.
 
+### An off-centre base, and weights on it
+
+The lever arm is measured from the **centre of gravity**, not from the pole,
+and two things move that sideways: a baseplate that is not centred under the
+pole, and weights set on the plate.
+
+Both are entered as an offset from the pole along the plate's length. Which
+way you call positive does not matter, only that the two agree. The table
+below shows what happens with 20 kg of plate 600 mm long, an 8 kg pole, and
+60 kg of weights 250 mm to one side:
+
+| | arm one way | arm the other |
+| --- | --- | --- |
+| centred, nothing on it | 300 mm | 300 mm |
+| plate offset 100 mm | 271 mm | 329 mm |
+| ...and 60 kg of weights at −250 mm | 52 mm | 548 mm |
+
+Once the two ends differ they stop being one push and the app lists them
+separately — the short way and the long way — because they are genuinely
+different questions.
+
+Two things worth knowing. Weights help both ways at once, because they add
+restoring moment faster than they shift the centre of gravity, but they help
+enormously more on the side they sit. And pushed far enough, the centre of
+gravity walks off the end of the plate: past that line there is no force to
+report, because it is already going over, and the app says so rather than
+printing a negative arm.
+
+A lengthwise offset leaves the across-the-width push alone. That pivot runs
+along the length, so a shift parallel to it changes no moment arm at all.
+
 ### The best angle is slightly upwards
 
 Angling the push downwards helps hold the object down, so it needs more force.
