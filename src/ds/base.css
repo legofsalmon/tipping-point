@@ -1,4 +1,4 @@
-/* @letissier/design-system 0.16.0 · base.css · sha256-68e4c53260c86afb · vendored by scripts/sync.mjs; change the design-system repo, not this copy */
+/* @letissier/design-system 0.23.0 · base.css · sha256-2c29a23f73e5c69f · vendored by scripts/sync.mjs; change the design-system repo, not this copy */
 /* The page defaults, on top of dist/tokens.css: the ground, the ink, body
    text, the focus ring, and one class per text style. Optional — an app with
    its own reset can take tokens.css alone and borrow from here.
@@ -81,9 +81,12 @@ body {
 .ds-text-control {
   font: var(--ds-text-control);
 }
+/* the measure is a token, not 65ch: a ch is the width of a 0, and Plex's 0 is
+   wider than its average letter, so 65ch ran to about 85 characters a line
+   (docs/layout.md#the-measure) */
 .ds-text-prose {
   font: var(--ds-text-prose);
-  max-width: 65ch;
+  max-width: var(--ds-size-measure);
 }
 .ds-text-title {
   font: var(--ds-text-title);
